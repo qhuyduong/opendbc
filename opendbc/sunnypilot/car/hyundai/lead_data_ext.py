@@ -6,7 +6,7 @@ See the LICENSE.md file in the root directory for more details.
 """
 from abc import ABC, abstractmethod
 from opendbc.car import structs
-from opendbc.car.hyundai.values import HyundaiFlags
+from opendbc.car.hyundai.values import CAR, HyundaiFlags
 
 
 class LeadData(ABC):
@@ -61,9 +61,15 @@ def _hysteresis_update(current, new_value, counter, threshold):
 class LeadDataCarController:
   # Hysteresis parameters
   LEAD_HYSTERESIS_FRAMES: int = 50
+  # Cars whose ESC only brakes for cruise while SCC11 reports an object (ObjValid): report a lead almost at once
+  # and hold it through the camera-only lead flickering on and off, else braking requests arrive as "no object"
+  FAST_LEAD_ON_FRAMES: int = 2      # frames at 100 Hz
+  FAST_LEAD_OFF_FRAMES: int = 100   # 1 s
+  FAST_LEAD_CARS = (CAR.KIA_FORTE,)
 
   def __init__(self, CP: structs.CarParams):
     self.CP = CP
+    self._fast_lead = CP.carFingerprint in self.FAST_LEAD_CARS
 
     self.lead_one = {}
     self.lead_two = {}
@@ -91,7 +97,11 @@ class LeadDataCarController:
 
   def _update_lead_visible_hysteresis(self, raw_lead_visible: bool):
     counter = self._lead_on_counter if raw_lead_visible else self._lead_off_counter
-    self.lead_visible, counter = _hysteresis_update(self.lead_visible, raw_lead_visible, counter, self.LEAD_HYSTERESIS_FRAMES)
+    if self._fast_lead:
+      threshold = self.FAST_LEAD_ON_FRAMES if raw_lead_visible else self.FAST_LEAD_OFF_FRAMES
+    else:
+      threshold = self.LEAD_HYSTERESIS_FRAMES
+    self.lead_visible, counter = _hysteresis_update(self.lead_visible, raw_lead_visible, counter, threshold)
 
     if raw_lead_visible:
       self._lead_on_counter = counter
@@ -104,9 +114,11 @@ class LeadDataCarController:
     self.lead_one = CC_SP.leadOne
     self.lead_two = CC_SP.leadTwo
 
-    self.lead_distance = self.lead_one.dRel
-    self.lead_rel_speed = self.lead_one.vRel
     self._update_lead_visible_hysteresis(self.lead_one.status)
+    # while a flickering lead is held visible, keep sending its last distance and speed instead of 0
+    if self.lead_one.status or not (self._fast_lead and self.lead_visible):
+      self.lead_distance = self.lead_one.dRel
+      self.lead_rel_speed = self.lead_one.vRel
     self._update_object_gap(self.lead_distance)
 
   @property

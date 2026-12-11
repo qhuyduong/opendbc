@@ -176,7 +176,7 @@ def create_acc_commands(packer, enabled, accel, upper_jerk, idx, lead_data: Lead
     return values
 
   def get_scc14_values():
-    return {
+    scc14_values = {
       "ComfortBandUpper": tuning.comfort_band_upper, # stock usually is 0 but sometimes uses higher values
       "ComfortBandLower": tuning.comfort_band_lower, # stock usually is 0 but sometimes uses higher values
       "JerkUpperLimit": tuning.jerk_upper, # stock usually is 1.0 but sometimes uses higher values
@@ -185,6 +185,18 @@ def create_acc_commands(packer, enabled, accel, upper_jerk, idx, lead_data: Lead
       "ObjGap": lead_data.object_gap, # 5: >30, m, 4: 25-30 m, 3: 20-25 m, 2: < 20 m, 0: no lead
       "ObjDistStat": lead_data.object_rel_gap,
     }
+
+    # the Forte's ESC barely reacts to accel requests with openpilot's comfort band 0 and jerk limits 3.0 / 5.0;
+    # send what its stock radar sends while engaged: comfort band ~0.9, jerk ~9.6 up / ~0.0 down
+    if CP.carFingerprint == CAR.KIA_FORTE and enabled:
+      scc14_values.update({
+        "ComfortBandUpper": 0.92,
+        "ComfortBandLower": 0.86,
+        "JerkUpperLimit": 9.6,
+        "JerkLowerLimit": 0.0,
+      })
+
+    return scc14_values
 
   def get_fca11_values():
     return {
@@ -195,8 +207,20 @@ def create_acc_commands(packer, enabled, accel, upper_jerk, idx, lead_data: Lead
     }
 
   def calculate_fca11_checksum(values):
-    fca11_dat = packer.make_can_msg("FCA11", 0, values)[1]
-    values["CR_FCA_ChkSum"] = hyundai_checksum(fca11_dat[:7])
+    if CP.carFingerprint == CAR.KIA_FORTE:
+      # the Forte's radar lays FCA11 out like SCC12: CR_FCA_Alive (byte 4) stays 0, byte 7 holds the
+      # alive counter in its low nibble and a nibble-sum checksum in its high nibble, not a CRC8 byte.
+      # Otherwise the ESC rejects the frames and reports VSM unavailable (TCS13.CF_VSM_Avail=3),
+      # and alpha long won't brake.
+      alive = values["CR_FCA_Alive"]
+      values["CR_FCA_Alive"] = 0
+      values["CR_FCA_ChkSum"] = alive
+      fca11_dat = packer.make_can_msg("FCA11", 0, values)[1]
+      checksum = (0x10 - sum(sum(divmod(i, 16)) for i in fca11_dat) % 0x10) % 0x10
+      values["CR_FCA_ChkSum"] = (checksum << 4) | alive
+    else:
+      fca11_dat = packer.make_can_msg("FCA11", 0, values)[1]
+      values["CR_FCA_ChkSum"] = hyundai_checksum(fca11_dat[:7])
     return values
 
   scc11_values = get_scc11_values()

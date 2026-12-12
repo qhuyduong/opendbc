@@ -137,7 +137,7 @@ def create_acc_commands(packer, enabled, accel, upper_jerk, idx, lead_data: Lead
   commands = []
 
   def get_scc11_values():
-    return {
+    scc11_values = {
       "MainMode_ACC": 1 if main_cruise_enabled else 0,
       "TauGapSet": hud_control.leadDistanceBars,
       "VSetDis": set_speed if enabled else 0,
@@ -148,6 +148,15 @@ def create_acc_commands(packer, enabled, accel, upper_jerk, idx, lead_data: Lead
       "ACC_ObjRelSpd": lead_data.lead_rel_speed,
       "ACC_ObjDist": int(lead_data.lead_distance), # close lead makes controls tighter
     }
+
+    # the Forte's stock radar reports "no object" as the maximum distance (204 m), not 0 m
+    if CP.carFingerprint == CAR.KIA_FORTE and not lead_data.lead_visible:
+      scc11_values.update({
+        "ACC_ObjDist": 204,
+        "ACC_ObjRelSpd": 0,
+      })
+
+    return scc11_values
 
   def get_scc12_values():
     scc12_values = {
@@ -186,15 +195,27 @@ def create_acc_commands(packer, enabled, accel, upper_jerk, idx, lead_data: Lead
       "ObjDistStat": lead_data.object_rel_gap,
     }
 
-    # the Forte's ESC barely reacts to accel requests with openpilot's comfort band 0 and jerk limits 3.0 / 5.0;
-    # send what its stock radar sends while engaged: comfort band ~0.9, jerk ~9.6 up / ~0.0 down
+    # the Forte's ESC barely reacts to accel requests with openpilot's comfort band 0 and jerk limits 3.0 / 5.0.
+    # Holding or braking: comfort band 0.92 / 0.86 and jerk 9.6 / 0.0 (what made braking work; the stock radar's lower
+    # band while braking under-braked at -0.8..-1.2). Speeding up: what the stock radar sends, a comfort band that rises
+    # with the request (upper ~0.88 + 0.2 * aReqRaw, lower 0.86) and jerk 6.4 up / 0.1..0.3 down.
     if CP.carFingerprint == CAR.KIA_FORTE and enabled:
-      scc14_values.update({
-        "ComfortBandUpper": 0.92,
-        "ComfortBandLower": 0.86,
-        "JerkUpperLimit": 9.6,
-        "JerkLowerLimit": 0.0,
-      })
+      req = tuning.desired_accel
+      if req > 0.15:
+        comfort_upper = min(max(0.88 + 0.2 * req, 0.92), 1.08)
+        scc14_values.update({
+          "ComfortBandUpper": comfort_upper,
+          "ComfortBandLower": 0.86,
+          "JerkUpperLimit": 6.4,
+          "JerkLowerLimit": 0.3 if req > 0.8 else 0.1,
+        })
+      else:
+        scc14_values.update({
+          "ComfortBandUpper": 0.92,
+          "ComfortBandLower": 0.86,
+          "JerkUpperLimit": 9.6,
+          "JerkLowerLimit": 0.0,
+        })
 
     return scc14_values
 

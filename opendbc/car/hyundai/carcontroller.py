@@ -4,6 +4,7 @@ from opendbc.car import Bus, DT_CTRL, make_tester_present_msg, structs
 from opendbc.car.lateral import apply_driver_steer_torque_limits, common_fault_avoidance
 from opendbc.car.common.conversions import Conversions as CV
 from opendbc.car.hyundai import hyundaicanfd, hyundaican
+from opendbc.car.hyundai.forte_long import ForteLongGuard
 from opendbc.car.hyundai.hyundaicanfd import CanBus
 from opendbc.car.hyundai.values import HyundaiFlags, Buttons, CarControllerParams, CAR
 from opendbc.car.interfaces import CarControllerBase
@@ -75,6 +76,7 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
     self.car_fingerprint = CP.carFingerprint
     self.last_button_frame = 0
     self.cancel_counter = 0
+    self.forte_long = ForteLongGuard() if CP.carFingerprint == CAR.KIA_FORTE else None
 
   def update(self, CC, CC_SP, CS, now_nanos):
     EsccCarController.update_escc(self, CS)
@@ -179,11 +181,15 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
       # TODO: unclear if this is needed
       jerk = 3.0 if actuators.longControlState == LongCtrlState.pid else 1.0
       use_fca = self.CP.flags & HyundaiFlags.USE_FCA.value
+      scc12_accel = None
+      if self.forte_long is not None:
+        scc12_accel = self.forte_long.update(CC.longActive, self.tuning.stopping, CS.out.vEgo, CS.ecm_acc_active, CS.ecm_tps,
+                                             self.tuning.desired_accel, self.tuning.actual_accel, DT_CTRL * 2)
       can_sends.extend(hyundaican.create_acc_commands(self.packer, CC.enabled, accel, jerk, int(self.frame / 2),
                                                       self.lead_data, hud_control, set_speed_in_units, stopping,
                                                       CC.cruiseControl.override, use_fca, self.CP,
                                                       CS.main_cruise_enabled, self.tuning, self.ESCC,
-                                                      v_ego=CS.out.vEgo))
+                                                      scc12_accel=scc12_accel))
 
     # 20 Hz LFA MFA message
     if self.frame % 5 == 0 and self.CP.flags & HyundaiFlags.SEND_LFA.value:

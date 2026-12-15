@@ -1,5 +1,3 @@
-import numpy as np
-
 from opendbc.car.crc import CRC8J1850, mk_crc8_fun
 from opendbc.car.hyundai.values import CAR, HyundaiFlags
 
@@ -7,17 +5,6 @@ from opendbc.sunnypilot.car.hyundai.escc import EnhancedSmartCruiseControl
 from opendbc.sunnypilot.car.hyundai.lead_data_ext import LeadData
 
 hyundai_checksum = mk_crc8_fun(CRC8J1850, init_crc=0xFD, xor_out=0xDF)
-
-# Below ~15 km/h the Forte's ESC brakes about 2x harder than SCC12 asks for (stock SCC never runs this slow).
-# Scale braking requests down there; accel requests and normal speeds are unchanged.
-FORTE_LOW_SPEED_BRAKE_BP = [10. / 3.6, 18. / 3.6]  # m/s
-FORTE_LOW_SPEED_BRAKE_V = [0.5, 1.0]
-
-
-def forte_low_speed_brake(accel: float, v_ego: float) -> float:
-  if accel >= 0.:
-    return accel
-  return accel * float(np.interp(v_ego, FORTE_LOW_SPEED_BRAKE_BP, FORTE_LOW_SPEED_BRAKE_V))
 
 
 def create_lkas11(packer, frame, CP, apply_torque, steer_req,
@@ -147,7 +134,7 @@ def create_lfahda_mfc(packer, enabled, lfa_icon):
 def create_acc_commands(packer, enabled, accel, upper_jerk, idx, lead_data: LeadData,
                         hud_control, set_speed, stopping, long_override, use_fca, CP,
                         main_cruise_enabled, tuning, ESCC: EnhancedSmartCruiseControl | None = None,
-                        v_ego: float | None = None):
+                        scc12_accel: tuple[float, float] | None = None):
   commands = []
 
   def get_scc11_values():
@@ -181,10 +168,9 @@ def create_acc_commands(packer, enabled, accel, upper_jerk, idx, lead_data: Lead
       "CR_VSM_Alive": idx % 0xF,
     }
 
-    # not while stopping: holding the car at a standstill needs the full request
-    if CP.carFingerprint == CAR.KIA_FORTE and enabled and not tuning.stopping and v_ego is not None:
-      scc12_values["aReqRaw"] = forte_low_speed_brake(scc12_values["aReqRaw"], v_ego)
-      scc12_values["aReqValue"] = forte_low_speed_brake(scc12_values["aReqValue"], v_ego)
+    # Kia Forte: request adjusted for how its ESC and engine ECU react (forte_long.py)
+    if scc12_accel is not None:
+      scc12_values["aReqRaw"], scc12_values["aReqValue"] = scc12_accel
 
     # show AEB disabled indicator on dash with SCC12 if not sending FCA messages.
     # these signals also prevent a TCS fault on non-FCA cars with alpha longitudinal

@@ -200,27 +200,16 @@ def create_acc_commands(packer, enabled, accel, upper_jerk, idx, lead_data: Lead
       "ObjDistStat": lead_data.object_rel_gap,
     }
 
-    # the Forte's ESC barely reacts to accel requests with openpilot's comfort band 0 and jerk limits 3.0 / 5.0.
-    # Holding or braking: comfort band 0.92 / 0.86 and jerk 9.6 / 0.0 (what made braking work; the stock radar's lower
-    # band while braking under-braked at -0.8..-1.2). Speeding up: what the stock radar sends, a comfort band that rises
-    # with the request (upper ~0.88 + 0.2 * aReqRaw, lower 0.86) and jerk 6.4 up / 0.1..0.3 down.
+    # Forte stock radar never sends comfort bands below ~0.35 or JerkLowerLimit above 0.4
     if CP.carFingerprint == CAR.KIA_FORTE and enabled:
-      req = tuning.desired_accel
-      if req > 0.15:
-        comfort_upper = min(max(0.88 + 0.2 * req, 0.92), 1.08)
-        scc14_values.update({
-          "ComfortBandUpper": comfort_upper,
-          "ComfortBandLower": 0.86,
-          "JerkUpperLimit": 6.4,
-          "JerkLowerLimit": 0.3 if req > 0.8 else 0.1,
-        })
-      else:
-        scc14_values.update({
-          "ComfortBandUpper": 0.92,
-          "ComfortBandLower": 0.86,
-          "JerkUpperLimit": 9.6,
-          "JerkLowerLimit": 0.0,
-        })
+      comfort_band = 0.85 if tuning.desired_accel > -1.0 else max(0.4, 0.85 + 0.45 * (tuning.desired_accel + 1.0))
+      scc14_values.update({
+        "ComfortBandUpper": comfort_band,
+        "ComfortBandLower": comfort_band,
+        "JerkUpperLimit": 6.4,
+        "JerkLowerLimit": 0.1,
+        "ObjDistStat": 0,
+      })
 
     return scc14_values
 

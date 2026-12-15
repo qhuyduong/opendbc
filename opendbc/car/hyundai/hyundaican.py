@@ -172,11 +172,10 @@ def create_acc_commands(packer, enabled, accel, upper_jerk, idx, lead_data: Lead
     if scc12_accel is not None:
       scc12_values["aReqRaw"], scc12_values["aReqValue"] = scc12_accel
 
-    # show AEB disabled indicator on dash with SCC12 if not sending FCA messages.
-    # these signals also prevent a TCS fault on non-FCA cars with alpha longitudinal
+    # these signals prevent a TCS fault on non-FCA cars with alpha longitudinal, without showing the AEB disabled indicator
     if not use_fca:
       scc12_values["CF_VSM_ConfMode"] = 1
-      scc12_values["AEB_Status"] = 1 # AEB disabled
+      scc12_values["AEB_Status"] = 2
 
     # Since we have ESCC available, we can update SCC12 with ESCC values.
     if ESCC and ESCC.enabled:
@@ -218,7 +217,7 @@ def create_acc_commands(packer, enabled, accel, upper_jerk, idx, lead_data: Lead
       "CR_FCA_Alive": idx % 0xF,
       "PAINT1_Status": 1,
       "FCA_DrvSetStatus": 1,
-      "FCA_Status": 1,
+      "FCA_Status": 2,
     }
 
   def calculate_fca11_checksum(values):
@@ -280,7 +279,7 @@ def create_acc_opt(packer, CP, ESCC: EnhancedSmartCruiseControl | None = None):
   def get_fca12_values():
     return {
       "FCA_DrvSetState": 2,
-      "FCA_USM": 1, # AEB disabled
+      "FCA_USM": 2,
     }
 
   commands = []

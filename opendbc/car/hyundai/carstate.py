@@ -41,6 +41,7 @@ class CarState(CarStateBase, EsccCarStateBase, MadsCarState, CarStateExt):
     # Kia Forte: engine ECU cruise state and throttle, used by ForteLongGuard
     self.ecm_acc_active = False
     self.ecm_tps = 0.
+    self.ecm_tq_target = 0.
 
     self.gear_msg_canfd = "ACCELERATOR" if CP.flags & HyundaiFlags.EV else \
                           "GEAR_ALT" if CP.flags & HyundaiFlags.CANFD_ALT_GEARS else \
@@ -163,6 +164,7 @@ class CarState(CarStateBase, EsccCarStateBase, MadsCarState, CarStateExt):
     if self.CP.carFingerprint == CAR.KIA_FORTE:
       self.ecm_acc_active = bool(cp.vl["EMS12"]["ACC_ACT"])
       self.ecm_tps = cp.vl["EMS12"]["TPS"]
+      self.ecm_tq_target = cp.vl["EMS16"]["TQI_TARGET"]
 
     # Gear Selection via Cluster - For those Kia/Hyundai which are not fully discovered, we can use the Cluster Indicator for Gear Selection,
     # as this seems to be standard over all cars, but is not the preferred method.

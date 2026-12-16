@@ -184,7 +184,8 @@ class CarController(CarControllerBase, CcncCarController, EsccCarController, Lea
       scc12_accel = None
       if self.forte_long is not None:
         scc12_accel = self.forte_long.update(CC.longActive, self.tuning.stopping, CS.out.vEgo, CS.ecm_acc_active, CS.ecm_tps,
-                                             self.tuning.desired_accel, self.tuning.actual_accel, DT_CTRL * 2)
+                                             self.tuning.desired_accel, self.tuning.actual_accel, DT_CTRL * 2,
+                                             ecm_tq_target=CS.ecm_tq_target)
       can_sends.extend(hyundaican.create_acc_commands(self.packer, CC.enabled, accel, jerk, int(self.frame / 2),
                                                       self.lead_data, hud_control, set_speed_in_units, stopping,
                                                       CC.cruiseControl.override, use_fca, self.CP,

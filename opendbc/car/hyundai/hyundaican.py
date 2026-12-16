@@ -6,6 +6,20 @@ from opendbc.sunnypilot.car.hyundai.lead_data_ext import LeadData
 
 hyundai_checksum = mk_crc8_fun(CRC8J1850, init_crc=0xFD, xor_out=0xDF)
 
+# Kia Forte SCC14 comfort band. Speeding up: what the stock radar sends, a band that rises with the request
+# (upper ~0.88 + 0.175 * req, lower ~0.80 + 0.195 * req, stock drive 87b9b1f7cb); the ESC barely speeds up with a flat 0.85.
+# Holding and braking: 0.85, shrinking to 0.40 as braking goes from -1.0 to -2.0 (stock: ~0.42 at -2.1).
+FORTE_SPEED_UP_REQ = 0.15  # m/s^2
+
+
+def forte_comfort_band(desired_accel: float) -> tuple[float, float]:
+  if desired_accel > FORTE_SPEED_UP_REQ:
+    upper = min(max(0.88 + 0.175 * desired_accel, 0.90), 1.10)
+    lower = min(max(0.80 + 0.195 * desired_accel, 0.84), 1.04)
+    return upper, lower
+  band = 0.85 if desired_accel > -1.0 else max(0.4, 0.85 + 0.45 * (desired_accel + 1.0))
+  return band, band
+
 
 def create_lkas11(packer, frame, CP, apply_torque, steer_req,
                   torque_fault, lkas11, sys_warning, sys_state, enabled,
@@ -201,10 +215,10 @@ def create_acc_commands(packer, enabled, accel, upper_jerk, idx, lead_data: Lead
 
     # Forte stock radar never sends comfort bands below ~0.35 or JerkLowerLimit above 0.4
     if CP.carFingerprint == CAR.KIA_FORTE and enabled:
-      comfort_band = 0.85 if tuning.desired_accel > -1.0 else max(0.4, 0.85 + 0.45 * (tuning.desired_accel + 1.0))
+      comfort_upper, comfort_lower = forte_comfort_band(tuning.desired_accel)
       scc14_values.update({
-        "ComfortBandUpper": comfort_band,
-        "ComfortBandLower": comfort_band,
+        "ComfortBandUpper": comfort_upper,
+        "ComfortBandLower": comfort_lower,
         "JerkUpperLimit": 6.4,
         "JerkLowerLimit": 0.1,
         "ObjDistStat": 0,
